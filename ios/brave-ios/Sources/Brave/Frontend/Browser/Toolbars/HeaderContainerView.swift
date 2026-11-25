@@ -89,6 +89,11 @@ class HeaderContainerView: UIView {
     let browserColors = privateBrowsingManager.browserColors
     line.backgroundColor = browserColors.dividerSubtle
     backgroundColor = browserColors.chromeBackground
+    if DuoDevice.isDuo {
+      // Brave Duo: no solid bar behind the address field and tab strip.
+      backgroundColor = .clear
+      line.isHidden = true
+    }
   }
 
   @available(*, unavailable)

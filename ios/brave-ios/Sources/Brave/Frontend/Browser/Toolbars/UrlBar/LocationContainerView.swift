@@ -39,7 +39,16 @@ class LocationContainerView: UIView {
     backgroundColor = .clear
     addSubview(secondShadowView)
     addSubview(contentView)
+    // Brave Duo: the address field is a glass piece floating over the page.
+    if DuoDevice.isDuo {
+      contentView.layer.shadowOpacity = 0
+      secondShadowView.isHidden = true
+      duoGlass = DuoGlass.makeBackground()
+      insertSubview(duoGlass!, belowSubview: contentView)
+    }
   }
+
+  private var duoGlass: UIView?
 
   @available(*, unavailable)
   required init?(coder: NSCoder) {
@@ -49,9 +58,10 @@ class LocationContainerView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
 
-    let cornerRadius = 10.0
+    let cornerRadius = DuoDevice.isDuo ? DuoGlass.cornerRadius : 10.0
 
     contentView.frame = bounds
+    duoGlass?.frame = bounds
     secondShadowView.frame = bounds
 
     contentView.layer.cornerRadius = cornerRadius

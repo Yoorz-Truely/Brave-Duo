@@ -95,6 +95,14 @@ class TabBarCell: UICollectionViewCell {
     highlightView.layer.shadowColor = UIColor.black.cgColor
     closeButton.tintColor = browserColors.iconDefault
     titleLabel.textColor = isSelected ? browserColors.textPrimary : browserColors.textSecondary
+    if DuoDevice.isDuo {
+      // Brave Duo: tabs sit on the strip's glass; the selected one gets a soft rounded highlight.
+      backgroundColor = .clear
+      highlightView.backgroundColor = isSelected ? UIColor.label.withAlphaComponent(0.12) : .clear
+      highlightView.layer.shadowOpacity = 0
+      highlightView.layer.cornerRadius = DuoGlass.cornerRadius - 4
+      highlightView.layer.cornerCurve = .continuous
+    }
   }
 
   required init?(coder aDecoder: NSCoder) {

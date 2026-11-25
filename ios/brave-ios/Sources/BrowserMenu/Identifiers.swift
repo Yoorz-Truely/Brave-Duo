@@ -110,6 +110,15 @@ extension Action.Identifier {
     defaultVisibility: .visible
   )
 
+  /// Brave Duo: the site's Shields panel, which Brave Duo keeps out of the address bar.
+  public static let duoShields: Self = .init(
+    id: "DuoShields",
+    title: Strings.Shields.statusTitle,
+    braveSystemImage: "leo.shield.done",
+    defaultRank: 150,
+    defaultVisibility: .visible
+  )
+
   // MARK: - Page Actions
 
   public static let share: Self = .init(

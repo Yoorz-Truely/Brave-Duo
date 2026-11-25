@@ -160,6 +160,18 @@ class CollapsedURLBarView: UIView {
       $0.centerX.equalToSuperview()
     }
 
+    if DuoDevice.isDuo {
+      // Brave Duo: the collapsed address sits in a small glass pill fitted to the text.
+      let pill = DuoGlass.makeBackground(cornerRadius: 13, interactive: false)
+      insertSubview(pill, belowSubview: stackView)
+      pill.snp.makeConstraints {
+        $0.centerY.equalTo(stackView)
+        $0.height.equalTo(26)
+        $0.leading.equalTo(stackView).offset(-12)
+        $0.trailing.equalTo(stackView).offset(12)
+      }
+    }
+
     secureContentStateView.configurationUpdateHandler = { [unowned self] button in
       button.configuration = secureContentStateButtonConfiguration
     }

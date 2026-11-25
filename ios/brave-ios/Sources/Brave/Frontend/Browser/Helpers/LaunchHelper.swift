@@ -70,6 +70,9 @@ public actor LaunchHelper {
       await FilterListResourceDownloader.shared.start(with: adBlockService)
       await FilterListCustomURLDownloader.shared.startFetching()
       await AdblockResourceDownloader.shared.startFetching()
+      // Brave Duo: Brave's default lists and resources from its public repository, since the
+      // component updater needs a key self-built apps don't have (see `DuoAdBlockLists`).
+      await DuoAdBlockLists.shared.start()
       // It's important to do this at the end to ensure we have our lists loaded
       await AdBlockGroupsManager.shared.cleaupInvalidRuleLists()
       Self.signpost.endInterval("nonBlockingLaunchTask", state)

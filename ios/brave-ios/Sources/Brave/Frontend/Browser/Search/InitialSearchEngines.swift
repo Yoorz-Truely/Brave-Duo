@@ -183,7 +183,8 @@ class InitialSearchEngines {
       replaceOrInsert(engineId: .ecosia, customId: nil)
     }
 
-    if braveSearchDefaultRegions.contains(region) {
+    // Brave Duo: Google stays the default everywhere it would otherwise be Brave Search.
+    if braveSearchDefaultRegions.contains(region), !DuoDevice.isDuo {
       defaultSearchEngine = .braveSearch
     }
 

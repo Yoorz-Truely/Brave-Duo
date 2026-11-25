@@ -59,8 +59,9 @@ class TopToolbarView: UIView, ToolbarProtocol {
   // MARK: UX
 
   struct UX {
-    static let locationPadding: CGFloat = 8
-    static let locationHeight: CGFloat = 44
+    // Brave Duo: a slimmer bar (Safari-like) — 46pt field, 4pt padding.
+    static let locationPadding: CGFloat = DuoDevice.isDuo ? 4 : 8
+    static let locationHeight: CGFloat = DuoDevice.isDuo ? 46 : 44
     static let textFieldCornerRadius: CGFloat = 10
   }
 
@@ -316,6 +317,13 @@ class TopToolbarView: UIView, ToolbarProtocol {
     ].forEach {
       mainStackView.addArrangedSubview($0)
     }
+    if DuoDevice.isDuo {
+      // Brave Duo: the row can sit inside the status strip; don't grow by its safe area.
+      mainStackView.insetsLayoutMarginsFromSafeArea = false
+      // Brave Duo: no Shields / Rewards buttons beside the address field; Shields is in the menu
+      // (Rewards in Settings). They stay in the hierarchy, hidden, for code that refers to them.
+      shieldsRewardsStack.isHidden = true
+    }
 
     setupConstraints()
 
@@ -439,10 +447,18 @@ class TopToolbarView: UIView, ToolbarProtocol {
     let horizontalInset: CGFloat = safeAreaInsets.left > 0 ? 0 : 12
     mainStackView.layoutMargins = .init(
       top: 0,
-      left: horizontalInset,
+      left: duoHorizontalInsets?.left ?? horizontalInset,
       bottom: 0,
-      right: horizontalInset
+      right: duoHorizontalInsets?.right ?? horizontalInset
     )
+  }
+
+  /// Brave Duo: room left for the Duo toolbar buttons when the address row shares the top strip.
+  var duoHorizontalInsets: UIEdgeInsets? {
+    didSet {
+      guard duoHorizontalInsets != oldValue else { return }
+      setNeedsLayout()
+    }
   }
 
   private func updateColors() {
@@ -450,6 +466,11 @@ class TopToolbarView: UIView, ToolbarProtocol {
     let browserColors = privateBrowsingManager.browserColors
     backgroundColor = browserColors.chromeBackground
     locationContainer.contentView.backgroundColor = browserColors.containerBackground
+    if DuoDevice.isDuo {
+      // Brave Duo: no solid bar; the pieces are glass over the page.
+      backgroundColor = .clear
+      locationContainer.contentView.backgroundColor = .clear
+    }
   }
 
   // Ideally we'd split this implementation in two, one TopToolbarView with a toolbar and one without

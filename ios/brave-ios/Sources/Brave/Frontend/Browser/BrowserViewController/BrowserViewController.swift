@@ -463,6 +463,14 @@ public class BrowserViewController: UIViewController {
   ) {
     super.viewWillTransition(to: size, with: coordinator)
 
+    // Brave Duo: folding / rotating can change the window's shape without a size-class change,
+    // and the address bar position follows the shape.
+    if DuoDevice.isDuo, isViewLoaded {
+      duoWindowSize = size
+      updateDuoVerticalBar()
+      updateToolbarStateForTraitCollection(traitCollection, withTransitionCoordinator: coordinator)
+    }
+
     coordinator.animate(
       alongsideTransition: { context in
         self.braveTalkJitsiCoordinator.resetPictureInPictureBounds(.init(size: size))
@@ -695,6 +703,12 @@ public class BrowserViewController: UIViewController {
   }
 
   private func updateUsingBottomBar(using traitCollection: UITraitCollection) {
+    // Brave Duo: address bar at the bottom in portrait-shaped windows, at the top in
+    // landscape-shaped ones, in every fold state.
+    if DuoDevice.isDuo {
+      isUsingBottomBar = DuoDevice.prefersBottomBar(windowSize: duoWindowSize ?? view.bounds.size)
+      return
+    }
     isUsingBottomBar =
       Preferences.General.isUsingBottomBar.value && traitCollection.horizontalSizeClass == .compact
       && traitCollection.verticalSizeClass == .regular
@@ -706,6 +720,10 @@ public class BrowserViewController: UIViewController {
 
     topTouchArea.isEnabled = view.safeAreaInsets.top > 0
     statusBarOverlay.isHidden = isStatusBarOverlayHidden
+    if DuoDevice.isDuo {
+      // The Duo footer's height follows the bottom safe area.
+      view.setNeedsUpdateConstraints()
+    }
   }
 
   private var isStatusBarOverlayHidden: Bool {
@@ -793,9 +811,11 @@ public class BrowserViewController: UIViewController {
     _ newCollection: UITraitCollection,
     withTransitionCoordinator coordinator: UIViewControllerTransitionCoordinator? = nil
   ) {
-    let showToolbar = shouldShowFooterForTraitCollection(newCollection)
+    // Brave Duo: the toolbar buttons live in the Duo toolbar (status column / strip), so there is
+    // no bottom toolbar, and the top toolbar keeps just the address field, Shields and Rewards.
+    let showToolbar = DuoDevice.isDuo ? false : shouldShowFooterForTraitCollection(newCollection)
     bottomTouchArea.isEnabled = showToolbar
-    topToolbar.setShowToolbar(showToolbar)
+    topToolbar.setShowToolbar(DuoDevice.isDuo ? true : showToolbar)
 
     if (showToolbar && toolbar == nil) || (!showToolbar && toolbar != nil) {
       toolbar?.removeFromSuperview()
@@ -1036,7 +1056,9 @@ public class BrowserViewController: UIViewController {
       header.isUsingBottomBar = isUsingBottomBar
       collapsedURLBarView.isUsingBottomBar = isUsingBottomBar
       searchContainer?.isUsingBottomBar = isUsingBottomBar
-      bottomBarKeyboardBackground.isHidden = !isUsingBottomBar
+      // Brave Duo: no solid band behind the bottom bar; it floats as glass over the page, like
+      // the top bar does.
+      bottomBarKeyboardBackground.isHidden = !isUsingBottomBar || DuoDevice.isDuo
       topToolbar.displayTabTraySwipeGestureRecognizer?.isEnabled = isUsingBottomBar
       statusBarOverlay.isHidden = isStatusBarOverlayHidden
       topEdgeView.isHidden = !isUsingBottomBar
@@ -1044,6 +1066,106 @@ public class BrowserViewController: UIViewController {
       updateStatusBarOverlayColor()
       updateViewConstraints()
     }
+  }
+
+  // MARK: Brave Duo
+
+  /// The window size a pending fold / rotation is moving to (see `viewWillTransition`).
+  private var duoWindowSize: CGSize?
+  /// Brave Duo: the toolbar buttons in the Duo's status column / strip (`DuoToolbarView`).
+  private var duoToolbar: UIView?
+
+  private func setUpDuoToolbar() {
+    guard DuoDevice.isDuo, #available(iOS 26.0, *) else { return }
+    let duoToolbar = DuoToolbarView(
+      privateBrowsingManager: privateBrowsingManager,
+      toolbarState: toolbarState
+    )
+    duoToolbar.tabToolbarDelegate = self
+    view.addSubview(duoToolbar)
+    self.duoToolbar = duoToolbar
+  }
+
+  private func layoutDuoToolbar() {
+    guard #available(iOS 26.0, *), let duoToolbar = duoToolbar as? DuoToolbarView else { return }
+    // At launch the window size isn't known when iOS first asks about the vertical bar, so
+    // re-ask whenever the answer would change.
+    let horizontal = DuoDevice.prefersHorizontalBars(view, windowSize: duoWindowSize)
+    if horizontal != duoPrefersHorizontalBars {
+      duoPrefersHorizontalBars = horizontal
+      updateDuoVerticalBar()
+    }
+    duoToolbar.frame = view.bounds
+    view.bringSubviewToFront(duoToolbar)
+    var placement = DuoDevice.toolbarPlacement(for: view)
+    // Open Duo held upright: the address bar is at the bottom, and the buttons join its row
+    // there (in thumb reach) instead of sitting up by the clock.
+    if case .topStrip = placement, isUsingBottomBar {
+      let field = topToolbar.locationContainer
+      let center = field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: view)
+      placement = .bottomRow(centerY: center.y)
+    }
+    duoToolbar.apply(placement)
+
+    // When the buttons share the top strip and the address bar is on top, the address row moves
+    // up into the strip between them (like Safari), so the page gets that height back.
+    let stripTop: CGFloat?
+    if case .topStrip(_, let centerY, let reserve) = placement, !isUsingBottomBar {
+      let insets = duoToolbar.stripInsets(trailingReserve: reserve)
+      topToolbar.duoHorizontalInsets = UIEdgeInsets(top: 0, left: insets.leading, bottom: 0, right: insets.trailing)
+      stripTop = max(0, centerY - DuoToolbarView.stripRowHeight / 2)
+    } else if case .bottomRow = placement {
+      let insets = duoToolbar.stripInsets(trailingReserve: DuoToolbarView.bottomRowTrailingReserve)
+      topToolbar.duoHorizontalInsets = UIEdgeInsets(top: 0, left: insets.leading, bottom: 0, right: insets.trailing)
+      stripTop = nil
+    } else {
+      topToolbar.duoHorizontalInsets = nil
+      stripTop = nil
+    }
+    // Like Safari: the tab strip starts just below the clock (4pt under the top safe area), not
+    // right under the address row where it would run into the clock.
+    let stripGap = stripTop.map {
+      max(0, view.safeAreaInsets.top + 4 - ($0 + DuoToolbarView.stripRowHeight))
+    } ?? 0
+    if header.expandedBarStackView.customSpacing(after: topToolbar) != stripGap {
+      header.expandedBarStackView.setCustomSpacing(stripGap, after: topToolbar)
+    }
+    if stripTop != duoHeaderStripTop {
+      duoHeaderStripTop = stripTop
+      view.setNeedsUpdateConstraints()
+    }
+  }
+
+  /// Brave Duo: as Brave shrinks its bars on scroll, shrink the Duo pieces too — the Shields
+  /// glass fades with its icons and the Duo toolbar keeps only smaller New Tab / Tabs / menu.
+  private func updateDuoCollapse() {
+    guard DuoDevice.isDuo else { return }
+    let expansion = topToolbar.locationContainer.alpha
+    if #available(iOS 26.0, *), let duoToolbar = duoToolbar as? DuoToolbarView {
+      // Folded and portrait the buttons sit in the status column beside the page, so they all
+      // stay; everywhere else they fade out with the bars.
+      let size = duoWindowSize ?? view.bounds.size
+      let staysInColumn = !DuoDevice.isOnInnerDisplay(view) && size.height > size.width
+      duoToolbar.setExpansion(expansion, staysInColumn: staysInColumn)
+    }
+  }
+
+  /// Brave Duo: the last vertical-bar choice, re-checked as the window settles.
+  private var duoPrefersHorizontalBars: Bool?
+
+  /// Brave Duo: where the header starts when it shares the top strip (nil otherwise).
+  private var duoHeaderStripTop: CGFloat?
+
+  @available(iOS 27.1, *)
+  public override var preferredVerticalBarBehavior: UIVerticalBarBehavior {
+    // Brave Duo: like Safari, no status column when open in landscape — one top bar instead.
+    DuoDevice.isDuo && DuoDevice.prefersHorizontalBars(view, windowSize: duoWindowSize)
+      ? .disabled : .automatic
+  }
+
+  private func updateDuoVerticalBar() {
+    guard DuoDevice.isDuo, #available(iOS 27.1, *) else { return }
+    setNeedsUpdateOfVerticalBarConfiguration()
   }
 
   override public func viewDidLoad() {
@@ -1077,6 +1199,9 @@ public class BrowserViewController: UIViewController {
     if #available(iOS 26.0, *) {
       view.addSubview(topEdgeView)
     }
+    setUpDuoToolbar()
+    Task { await DuoDefaults.applyOnce(searchEngines: profile.searchEngines, prefs: profileController.profile.prefs) }
+    updateDuoVerticalBar()
 
     // For now we hide some elements so they are not visible
     header.isHidden = true
@@ -1435,6 +1560,7 @@ public class BrowserViewController: UIViewController {
 
   override public func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
+    layoutDuoToolbar()
 
     if #available(iOS 26, *), isUsingBottomBar {
       // UIScrollEdgeElementContainerInteraction does not work unless the view its added to contains
@@ -1664,10 +1790,19 @@ public class BrowserViewController: UIViewController {
         } else {
           make.bottom.equalTo(footer.snp.top)
         }
+      } else if let duoHeaderStripTop {
+        // Brave Duo: the address row sits in the top strip, between the Duo toolbar buttons.
+        make.top.equalTo(toolbarLayoutGuide).offset(duoHeaderStripTop - view.safeAreaInsets.top)
       } else {
         make.top.equalTo(toolbarLayoutGuide)
       }
-      make.left.right.equalTo(self.view)
+      if DuoDevice.isDuo {
+        // Brave Duo: the address bar stops at the status column, which stays see-through with
+        // the toolbar buttons floating in it.
+        make.left.right.equalTo(self.view.safeAreaLayoutGuide)
+      } else {
+        make.left.right.equalTo(self.view)
+      }
     }
 
     headerHeightLayoutGuide.snp.remakeConstraints {
@@ -1682,9 +1817,18 @@ public class BrowserViewController: UIViewController {
 
     footer.snp.remakeConstraints { make in
       make.bottom.equalTo(toolbarLayoutGuide)
-      make.leading.trailing.equalTo(self.view)
-      if toolbar == nil {
-        make.height.equalTo(0)
+      if DuoDevice.isDuo {
+        // Brave Duo: no bottom toolbar; the footer only pads a bottom address bar above the home
+        // indicator, and stops at the status column like the address bar.
+        make.leading.trailing.equalTo(self.view.safeAreaLayoutGuide)
+        // A fixed height (not pinned to the screen edge) so it slides away with the address bar
+        // when Brave collapses the bars on scroll; slimmer than the full home-indicator band.
+        make.height.equalTo(isUsingBottomBar ? max(0, self.view.safeAreaInsets.bottom - 12) : 0)
+      } else {
+        make.leading.trailing.equalTo(self.view)
+        if toolbar == nil {
+          make.height.equalTo(0)
+        }
       }
     }
 
@@ -1898,6 +2042,12 @@ public class BrowserViewController: UIViewController {
       case .always:
         return tabCount > 1 || UIDevice.current.userInterfaceIdiom == .pad
       case .landscapeOnly:
+        // Brave Duo: the open Duo has room for the strip in every orientation, and "landscape"
+        // means a landscape-shaped window (the open book reports portrait).
+        if DuoDevice.isDuo {
+          let size = duoWindowSize ?? view.bounds.size
+          return tabCount > 1 && (DuoDevice.isOnInnerDisplay(view) || size.width > size.height)
+        }
         return (tabCount > 1 && UIDevice.current.orientation.isLandscape)
           || UIDevice.current.userInterfaceIdiom == .pad
       case .never:
@@ -2332,6 +2482,10 @@ public class BrowserViewController: UIViewController {
   }
 
   func updateStatusBarOverlayColor() {
+    if DuoDevice.isDuo {
+      statusBarOverlay.backgroundColor = .clear
+      return
+    }
     if #available(iOS 26.0, *) {
       statusBarOverlay.backgroundColor = privateBrowsingManager.browserColors.chromeBackground
       return
@@ -2432,6 +2586,7 @@ public class BrowserViewController: UIViewController {
           topToolbar.actionButtons.forEach { $0.alpha = topToolbar.locationContainer.alpha }
           header.collapsedBarContainerView.alpha = 1 - topToolbar.locationContainer.alpha
           tabsBar.view.alpha = topToolbar.locationContainer.alpha
+      updateDuoCollapse()
           toolbar?.actionButtons.forEach { $0.alpha = topToolbar.locationContainer.alpha }
         }
         animator.startAnimation()
@@ -2439,10 +2594,15 @@ public class BrowserViewController: UIViewController {
       return
     }
     let headerHeight = isUsingBottomBar ? 0 : toolbarVisibilityViewModel.transitionDistance
-    let footerHeight =
+    var footerHeight =
       footer.bounds.height
       + (isUsingBottomBar
         ? toolbarVisibilityViewModel.transitionDistance - view.safeAreaInsets.bottom : 0)
+    if DuoDevice.isDuo, isUsingBottomBar {
+      // Brave Duo: with no bottom toolbar, let the collapsed address strip settle into the home
+      // indicator area like stock Brave's, instead of floating above an empty band.
+      footerHeight += 10
+    }
     // Changing the web view size while scrolling and a PDF is visible causes strange flickering, so only show
     // final expanded/collapsed states while a PDF is visible
     if let progress = progress, tab.contentsMimeType != MIMEType.pdf {
@@ -2463,6 +2623,7 @@ public class BrowserViewController: UIViewController {
       }
       topToolbar.actionButtons.forEach { $0.alpha = topToolbar.locationContainer.alpha }
       tabsBar.view.alpha = topToolbar.locationContainer.alpha
+      updateDuoCollapse()
       header.collapsedBarContainerView.alpha = 1 - topToolbar.locationContainer.alpha
       toolbar?.actionButtons.forEach { $0.alpha = topToolbar.locationContainer.alpha }
       return
@@ -2478,6 +2639,7 @@ public class BrowserViewController: UIViewController {
       toolbarBottomConstraint?.update(offset: footerHeight)
     }
     tabsBar.view.alpha = topToolbar.locationContainer.alpha
+      updateDuoCollapse()
     topToolbar.actionButtons.forEach { $0.alpha = topToolbar.locationContainer.alpha }
     header.collapsedBarContainerView.alpha = 1 - topToolbar.locationContainer.alpha
     toolbar?.actionButtons.forEach { $0.alpha = topToolbar.locationContainer.alpha }

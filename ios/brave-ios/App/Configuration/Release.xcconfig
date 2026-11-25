@@ -4,11 +4,12 @@
 
 #include "Base.xcconfig"
 
-MOZ_BUNDLE_DISPLAY_NAME = Brave
+// Brave Duo: same name, app ID and data group as the dev build, so it installs over it.
+MOZ_BUNDLE_DISPLAY_NAME = Brave Duo
 
 // Bundle Identifier
-MOZ_BUNDLE_ID = $(BASE_BUNDLE_ID).browser
-BRAVE_GROUP_ID = group.$(MOZ_BUNDLE_ID)
+MOZ_BUNDLE_ID = $(BASE_BUNDLE_ID).app
+BRAVE_GROUP_ID = group.$(MOZ_BUNDLE_ID).unique
 
 // Flag to indicate if we want to include the debug settings bundle or not
 INCLUDE_SETTINGS_BUNDLE = NO

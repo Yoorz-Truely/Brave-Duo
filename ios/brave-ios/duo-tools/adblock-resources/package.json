@@ -1,0 +1,1 @@
+{ "name": "duo-adblock-resources", "private": true, "type": "module", "dependencies": { "adblock-rs": "0.13.6" } }

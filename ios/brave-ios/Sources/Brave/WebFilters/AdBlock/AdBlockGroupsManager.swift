@@ -161,6 +161,13 @@ import os
     updateIfNeeded(resourcesInfo: resourcesInfo)
   }
 
+  /// Brave Duo: use scriptlet resources downloaded from Brave's public repository (see
+  /// `DuoAdBlockLists`) in place of the resources component.
+  func duoUseResources(fileURL: URL) async {
+    let resourcesInfo = await getResourcesInfo(fromFileURL: fileURL)
+    updateIfNeeded(resourcesInfo: resourcesInfo)
+  }
+
   /// Update the file managers with the latest files and start a delayed task to compile the engines.
   /// - Parameters:
   ///   - fileInfos: The file infos to update on the appropriate engine manager
@@ -523,6 +530,9 @@ import os
       forComponentPath: Preferences.AppState.lastAdBlockResourcesFilePath.value
     ), await AsyncFileManager.default.fileExists(atPath: resourcesFileURL.path) {
       cachedFileURL = resourcesFileURL
+    } else if let duoResourcesURL = DuoAdBlockLists.cachedResourcesURL() {
+      // Brave Duo: resources downloaded from Brave's public repository (see `DuoAdBlockLists`).
+      cachedFileURL = duoResourcesURL
     } else {
       return nil
     }
@@ -801,6 +811,8 @@ extension AdBlockEngineManager.FileInfo {
   var enabledSources: [GroupedAdBlockEngine.Source] {
     var enabledSources = FilterListStorage.shared.enabledSources
     enabledSources.append(contentsOf: CustomFilterListStorage.shared.enabledSources)
+    // Brave Duo: Brave's default lists built from its public repository (see `DuoAdBlockLists`).
+    enabledSources.append(contentsOf: DuoAdBlockLists.shared.enabledSources)
     return enabledSources
   }
 
@@ -819,6 +831,8 @@ extension AdBlockEngineManager.FileInfo {
       sources.append(GroupedAdBlockEngine.Source.slimList)
     }
     sources.append(contentsOf: FilterListStorage.shared.sources(for: engineType))
+    // Brave Duo: Brave's default lists built from its public repository (see `DuoAdBlockLists`).
+    sources.append(contentsOf: DuoAdBlockLists.shared.sources(for: engineType))
     sources.append(contentsOf: CustomFilterListStorage.shared.sources(for: engineType))
     return sources
   }

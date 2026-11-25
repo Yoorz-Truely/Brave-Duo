@@ -25,7 +25,9 @@ extension PrefService {
     let isDisabledByPolicy =
       isManagedPreference(forPath: kPlaylistEnabledPrefName)
       && !boolean(forPath: kPlaylistEnabledPrefName)
-    return FeatureList.kPlaylist.enabled && !isDisabledByPolicy
+    // Brave Duo doesn't offer Playlist (same effect as turning it off by policy).
+    let isBraveDuo = Bundle.main.bundleIdentifier?.hasPrefix("com.brave-duo.") == true
+    return FeatureList.kPlaylist.enabled && !isDisabledByPolicy && !isBraveDuo
   }
 }
 

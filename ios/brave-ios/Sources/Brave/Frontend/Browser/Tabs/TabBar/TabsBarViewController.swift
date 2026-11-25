@@ -87,7 +87,22 @@ class TabsBarViewController: UIViewController {
     )
 
     collectionView.snp.makeConstraints { make in
-      make.edges.equalTo(view)
+      if DuoDevice.isDuo {
+        // Brave Duo: the tabs sit inside a rounded glass slab.
+        make.edges.equalTo(view).inset(UIEdgeInsets(top: 4, left: 14, bottom: 4, right: 14))
+      } else {
+        make.edges.equalTo(view)
+      }
+    }
+    if DuoDevice.isDuo {
+      collectionView.layer.cornerRadius = DuoGlass.cornerRadius - 4
+      collectionView.layer.cornerCurve = .continuous
+      collectionView.clipsToBounds = true
+      DuoGlass.addBackground(
+        behind: collectionView,
+        in: view,
+        padding: .init(top: 4, left: 4, bottom: 4, right: 4)
+      )
     }
 
     updateColors()
@@ -119,6 +134,10 @@ class TabsBarViewController: UIViewController {
       tabManager?.privateBrowsingManager.browserColors ?? .standard
     view.backgroundColor = browserColors.tabBarTabBackground
     collectionView.backgroundColor = view.backgroundColor
+    if DuoDevice.isDuo {
+      view.backgroundColor = .clear
+      collectionView.backgroundColor = .clear
+    }
   }
 
   override func viewWillAppear(_ animated: Bool) {

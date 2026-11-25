@@ -131,6 +131,19 @@ extension BrowserViewController {
       actions.append(vpnMenuAction)
     }
     actions.append(contentsOf: destinationMenuActions(for: pageURL))
+    // Brave Duo: Shields lives here instead of in the address bar.
+    if DuoDevice.isDuo {
+      let isWebPage = pageURL?.isWebPage(includeDataURIs: false) == true
+      actions.append(
+        .init(id: .duoShields, attributes: isWebPage ? [] : .disabled) {
+          @MainActor [unowned self] _ in
+          self.dismiss(animated: true) {
+            self.presentBraveShieldsView()
+          }
+          return .none
+        }
+      )
+    }
     actions.append(contentsOf: pageActions(for: pageURL, tab: tab))
     var pageActivities: Set<Action> = Set(
       activities
